@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Everything runs client-side. This policy blocks the page from making any
+     network request, so selected files can never be sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="description" content="Convert Shimadzu LabSolutions UV-Vis .vspd files to Excel or CSV with full-precision absorbance data. Runs entirely in your browser.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f6feb'/%3E%3Cpath d='M5 22 C10 22 11 9 16 9 S22 19 27 17' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>VSPD to Excel Converter</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #1c2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #1f6feb; --accent-ink: #fff; --plot: #1f6feb; --ok: #12805c; --err: #c4320a; --warn: #9a6700;
+    --row-hover: #f0f4fb; --drop: #eef3fd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --panel: #1c2027; --ink: #e6e9ee; --muted: #9aa3b2; --line: #2d333d;
+      --accent: #4c8dff; --plot: #6ea2ff; --ok: #3fb68b; --err: #ff7b5c; --warn: #d9a400; --row-hover: #232a35; --drop: #1d2636; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 6px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  main { padding: 12px 24px 24px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .folder { display: flex; align-items: center; gap: 8px; color: var(--muted); max-width: 360px; }
+  .folder b { color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
+  label.opt { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+  .drop { margin-top: 14px; border: 2px dashed var(--line); border-radius: 12px; padding: 48px 20px; text-align: center;
+    color: var(--muted); background: var(--panel); cursor: pointer; transition: background .15s, border-color .15s; }
+  .drop.over, body.dragging .tablewrap { background: var(--drop); border-color: var(--accent); }
+  .drop strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }
+  .tablewrap { margin-top: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; background: var(--panel); position: sticky; top: 0; z-index: 1; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--row-hover); }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  td.tcell { min-width: 220px; }
+  th.n, td.num { width: 1%; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .spark { cursor: zoom-in; display: block; }
+  .status { font-size: 13px; min-width: 140px; max-width: 260px; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.warn { color: var(--warn); }
+  .x { border: none; background: none; color: var(--muted); font-size: 18px; padding: 2px 8px; }
+  .x:hover { color: var(--err); }
+  .note { margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+  .hidden { display: none !important; }
+  /* Modal */
+  .modal { position: fixed; inset: 0; background: rgba(10,14,20,.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .card { background: var(--panel); border-radius: 12px; padding: 16px 18px 12px; width: min(900px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  .card h2 { margin: 0; font-size: 16px; }
+  .card .head { display: flex; align-items: baseline; gap: 12px; }
+  .readout { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  svg text { fill: var(--muted); font-family: inherit; }
+  .axis { stroke: var(--line); }
+</style>
+</head>
+<body>
+<noscript><p style="padding:16px;background:#fff3cd;color:#664d03;margin:0">This converter needs JavaScript. Please enable it for this page.</p></noscript>
+<header>
+  <h1>VSPD to Excel Converter</h1>
+  <p>Shimadzu LabSolutions UV-Vis <code>.vspd</code> files to Excel, with full-precision absorbance data and metadata. Everything runs on this computer, and no files are uploaded.</p>
+</header>
+<main>
+  <div class="bar">
+    <button id="add">Add files…</button>
+    <button id="clear" disabled>Clear list</button>
+    <div class="folder"><button id="folderBtn">Output folder…</button><span id="folderLbl">Not chosen</span></div>
+    <label class="opt">Save as <select id="fmt"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV (.csv)</option></select></label>
+    <label class="opt"><input type="checkbox" id="asc"> Sort rows by ascending wavelength</label>
+    <div class="spacer"></div>
+    <button class="primary" id="convert" disabled>Convert</button>
+  </div>
+  <input type="file" id="picker" accept=".vspd" multiple class="hidden">
+
+  <div class="drop" id="drop"><strong>Drop .vspd files here</strong>or click to choose files</div>
+
+  <div class="tablewrap hidden" id="tablewrap">
+    <table>
+      <thead><tr>
+        <th>Preview</th><th>Title</th><th class="n">Start&nbsp;(nm)</th><th class="n">End&nbsp;(nm)</th><th class="n">Interval&nbsp;(nm)</th><th class="n">Points</th><th>Acquired</th><th>Status</th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="note" id="note"></p>
+</main>
+
+<div class="modal hidden" id="modal">
+  <div class="card">
+    <div class="head"><h2 id="mTitle"></h2><span class="readout" id="mRead">Hover over the curve to read values</span><button class="x" id="mClose" title="Close">×</button></div>
+    <div id="mPlot"></div>
+  </div>
+</div>
+
+<script>
+/* ===== VSPD core: OLE compound-file reader, VSPD parser, XLSX writer ===== */
+"use strict";
+
+/* ---------- Compound File Binary (OLE2) reader ---------- */
+function readCFB(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  const sig = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+  if (u8.length < 512 || sig.some((b, i) => u8[i] !== b))
+    throw new Error("Not a .vspd file (not an OLE compound document)");
+  const ssz = 1 << dv.getUint16(0x1E, true);
+  const msz = 1 << dv.getUint16(0x20, true);
+  const nFat = dv.getUint32(0x2C, true);
+  const dirStart = dv.getUint32(0x30, true);
+  const cutoff = dv.getUint32(0x38, true);
+  const miniFatStart = dv.getUint32(0x3C, true);
+  let difatSec = dv.getUint32(0x44, true);
+  const ENDCHAIN = 0xFFFFFFFE, FREE = 0xFFFFFFFF;
+  const secOff = s => (s + 1) * ssz;
+
+  // FAT sector list from header DIFAT + DIFAT chain
+  const fatSecs = [];
+  for (let i = 0; i < 109 && fatSecs.length < nFat; i++) {
+    const s = dv.getUint32(0x4C + 4 * i, true);
+    if (s !== FREE) fatSecs.push(s);
+  }
+  let guard = 0;
+  while (difatSec < 0xFFFFFFFA && fatSecs.length < nFat && guard++ < 100000) {
+    const o = secOff(difatSec), per = ssz / 4 - 1;
+    for (let i = 0; i < per && fatSecs.length < nFat; i++) {
+      const s = dv.getUint32(o + 4 * i, true);
+      if (s !== FREE) fatSecs.push(s);
+    }
+    difatSec = dv.getUint32(o + 4 * per, true);
+  }
+  const fat = [];
+  for (const s of fatSecs) {
+    const o = secOff(s);
+    for (let i = 0; i < ssz / 4; i++) fat.push(dv.getUint32(o + 4 * i, true));
+  }
+  const chain = (start, table) => {
+    const out = [], seen = new Set();
+    for (let s = start; s < 0xFFFFFFFA; s = table[s]) {
+      if (seen.has(s) || s >= table.length) throw new Error("Corrupt sector chain");
+      seen.add(s); out.push(s);
+    }
+    return out;
+  };
+  const readChain = (start, size) => {
+    const secs = chain(start, fat), out = new Uint8Array(secs.length * ssz);
+    secs.forEach((s, i) => out.set(u8.subarray(secOff(s), secOff(s) + ssz), i * ssz));
+    return size == null ? out : out.subarray(0, size);
+  };
+
+  // Directory
+  const dir = readChain(dirStart);
+  const ddv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength);
+  const entries = [];
+  for (let o = 0; o + 128 <= dir.length; o += 128) {
+    const nlen = ddv.getUint16(o + 64, true);
+    let name = "";
+    for (let i = 0; i < Math.max(0, nlen / 2 - 1); i++) name += String.fromCharCode(ddv.getUint16(o + 2 * i, true));
+    entries.push({
+      name, type: dir[o + 66],
+      left: ddv.getUint32(o + 68, true), right: ddv.getUint32(o + 72, true),
+      child: ddv.getUint32(o + 76, true),
+      start: ddv.getUint32(o + 116, true), size: ddv.getUint32(o + 120, true),
+    });
+  }
+  const root = entries[0];
+  const miniStream = root.start < 0xFFFFFFFA ? readChain(root.start, root.size) : new Uint8Array(0);
+  const miniFat = [];
+  if (miniFatStart < 0xFFFFFFFA) {
+    const mf = readChain(miniFatStart), mdv = new DataView(mf.buffer, mf.byteOffset, mf.byteLength);
+    for (let i = 0; i < mf.length / 4; i++) miniFat.push(mdv.getUint32(4 * i, true));
+  }
+
+  // Flatten the red-black trees into path -> entry
+  const streams = new Map();
+  const walk = (idx, prefix, depth) => {
+    if (idx === FREE || idx >= entries.length || depth > 64) return;
+    const e = entries[idx];
+    walk(e.left, prefix, depth + 1);
+    walk(e.right, prefix, depth + 1);
+    const p = prefix ? prefix + "/" + e.name : e.name;
+    if (e.type === 2) streams.set(p, e);
+    else if (e.type === 1) walk(e.child, p, depth + 1);
+  };
+  walk(root.child, "", 0);
+
+  const get = path => {
+    const e = streams.get(path);
+    if (!e) return null;
+    if (e.size < cutoff) {
+      const secs = chain(e.start, miniFat), out = new Uint8Array(secs.length * msz);
+      secs.forEach((s, i) => out.set(miniStream.subarray(s * msz, s * msz + msz), i * msz));
+      return out.subarray(0, e.size);
+    }
+    return readChain(e.start, e.size);
+  };
+  return { paths: [...streams.keys()], get };
+}
+
+/* ---------- MFC-serialised stream reader ---------- */
+const DEC1252 = new TextDecoder("windows-1252");
+class Reader {
+  constructor(u8) { this.u = u8; this.d = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); this.p = 0; }
+  left() { return this.u.length - this.p; }
+  need(n) { if (this.p + n > this.u.length) throw new Error("eos"); }
+  i32() { this.need(4); const v = this.d.getInt32(this.p, true); this.p += 4; return v; }
+  u16() { this.need(2); const v = this.d.getUint16(this.p, true); this.p += 2; return v; }
+  u32() { this.need(4); const v = this.d.getUint32(this.p, true); this.p += 4; return v; }
+  f64() { this.need(8); const v = this.d.getFloat64(this.p, true); this.p += 8; return v; }
+  bytes(n) { this.need(n); const b = this.u.subarray(this.p, this.p + n); this.p += n; return b; }
+  cstr() {
+    let uni = false, n = this.bytes(1)[0];
+    if (n === 0xFF) {
+      n = this.u16();
+      if (n === 0xFFFE) {
+        uni = true; n = this.bytes(1)[0];
+        if (n === 0xFF) { n = this.u16(); if (n === 0xFFFF) n = this.u32(); }
+      } else if (n === 0xFFFF) n = this.u32();
+    }
+    if (uni) return new TextDecoder("utf-16le").decode(this.bytes(2 * n));
+    return DEC1252.decode(this.bytes(n));
+  }
+}
+
+const oleDateOK = v => v > 1 && v < 2958465;
+function oleDateToString(v) {
+  const ms = Math.round((v - 25569) * 86400000); // 25569 = 1970-01-01
+  const d = new Date(ms), z = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${z(d.getUTCMonth() + 1)}-${z(d.getUTCDate())} ${z(d.getUTCHours())}:${z(d.getUTCMinutes())}:${z(d.getUTCSeconds())}`;
+}
+
+function parseHeader(u8) {
+  const m = [], r = new Reader(u8);
+  try {
+    m.push(["Data Name", r.cstr()]);
+    r.i32();
+    const dt = r.f64(); if (oleDateOK(dt)) m.push(["Acquired", { date: dt }]);
+    r.i32(); r.i32();
+    const extra = r.cstr(); if (extra) m.push(["Header Text", extra]);
+    const org = r.cstr(); if (org) m.push(["Organization", org]);
+    r.i32(); r.i32();
+    m.push(["Software", r.cstr()]);
+    m.push(["Software Version", r.cstr()]);
+    m.push(["Instrument Model", r.cstr()]);
+    m.push(["Instrument Series", r.cstr()]);
+    r.i32(); r.cstr();
+    m.push(["Instrument Serial No.", r.cstr()]);
+    r.i32();
+    const meth = r.cstr(); if (meth) m.push(["Method File", meth]);
+  } catch (e) { /* unknown layout: keep what was read */ }
+  return m;
+}
+
+function parseHistory(u8) {
+  const out = [], r = new Reader(u8);
+  try {
+    while (r.left() >= 21) {
+      r.i32(); r.i32();
+      const dt = r.f64(); r.i32();
+      const user = r.cstr(), msg = r.cstr();
+      out.push({ date: oleDateOK(dt) ? dt : null, text: user ? `${msg} [${user}]` : msg });
+    }
+  } catch (e) { }
+  return out;
+}
+
+function parseSummaryComment(u8) {
+  try {
+    const d = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (d.getUint16(0, true) !== 0xFFFE) return null;
+    const sec = d.getUint32(44, true), n = d.getUint32(sec + 4, true);
+    let cp = 1252;
+    const props = {};
+    for (let i = 0; i < n; i++) props[d.getUint32(sec + 8 + 8 * i, true)] = sec + d.getUint32(sec + 12 + 8 * i, true);
+    if (props[1] != null && d.getUint32(props[1], true) === 2) cp = d.getUint16(props[1] + 4, true);
+    const o = props[6];
+    if (o == null || d.getUint32(o, true) !== 0x1E) return null;
+    const len = d.getUint32(o + 4, true);
+    let dec; try { dec = new TextDecoder(cp === 65001 ? "utf-8" : "windows-" + cp); } catch (e) { dec = DEC1252; }
+    const s = dec.decode(u8.subarray(o + 8, o + 8 + len)).replace(/\0+$/, "").trim();
+    return s || null;
+  } catch (e) { return null; }
+}
+
+function f64array(u8) {
+  const n = Math.floor(u8.length / 8), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), a = new Array(n);
+  for (let i = 0; i < n; i++) a[i] = dv.getFloat64(8 * i, true);
+  return a;
+}
+
+/* Returns { datasets: [{label, meta:[[k,v]], history, x, y}] } */
+function parseVSPD(buf, fileName) {
+  const cfb = readCFB(buf);
+  const base = [["Source File", fileName]];
+  const si = cfb.get("\u0005SummaryInformation");
+  const comment = si && parseSummaryComment(si);
+  if (comment) base.push(["Comment", comment]);
+  const sn = cfb.get("DataStorage1/DataStorageName");
+  if (sn) { try { base.push(["Storage Name", new Reader(sn).cstr()]); } catch (e) { } }
+
+  const dsPaths = [...new Set(cfb.paths.filter(p => p.includes("/DataSpectrumStorage/"))
+    .map(p => p.slice(0, p.indexOf("/DataSpectrumStorage/"))))].sort();
+  const datasets = [];
+  for (const ds of dsPaths) {
+    const meta = base.slice();
+    const h = cfb.get(ds + "/DataSetHeaderInfo");
+    if (h) meta.push(...parseHeader(h));
+    const hi = cfb.get(ds + "/DataSpectrumStorage/DataHeader/Header Info");
+    let range = null;
+    if (hi && hi.length >= 24) {
+      const [s, e, st] = f64array(hi.subarray(0, 24));
+      range = { start: s, end: e, step: Math.abs(st) };
+      meta.push(["Start Wavelength (nm)", s], ["End Wavelength (nm)", e], ["Data Interval (nm)", Math.abs(st)]);
+    }
+    const hs = cfb.get(ds + "/DataHistoryStorage/DataSetHistory");
+    const history = hs ? parseHistory(hs) : [];
+    const dataDir = ds + "/DataSpectrumStorage/Data/";
+    const idx = cfb.paths.filter(p => p.startsWith(dataDir + "X Data.")).map(p => p.slice((dataDir + "X Data.").length))
+      .sort((a, b) => (+a) - (+b));
+    for (const k of idx) {
+      const xr = cfb.get(dataDir + "X Data." + k), yr = cfb.get(dataDir + "Y Data." + k);
+      if (!xr || !yr) continue;
+      let x = f64array(xr), y = f64array(yr);
+      const n = Math.min(x.length, y.length); x = x.slice(0, n); y = y.slice(0, n);
+      const m = meta.slice(); m.push(["Number of Points", n]);
+      const r = range || { start: x[0], end: x[n - 1], step: n > 1 ? Math.abs(x[1] - x[0]) : 0 };
+      const dsName = ds.split("/").pop() + (idx.length > 1 ? "." + k : "");
+      datasets.push({ label: dsName, meta: m, history, x, y, range: r,
+        dataName: (meta.find(e => e[0] === "Data Name") || [])[1] || dsName });
+    }
+  }
+  if (!datasets.length) throw new Error("No spectrum data found in file");
+  return { datasets };
+}
+
+/* ---------- Minimal XLSX writer (stored ZIP, full float64 precision) ---------- */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+function zipStore(files) { // files: [{name, data:Uint8Array}]
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  const now = new Date();
+  const dosT = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosD = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034B50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true); lh.setUint16(10, dosT, true); lh.setUint16(12, dosD, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true);
+    lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), nm, f.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014B50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true); ch.setUint16(12, dosT, true); ch.setUint16(14, dosD, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true);
+    ch.setUint16(28, nm.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), nm);
+    off += 30 + nm.length + sz;
+  }
+  const cdSize = central.reduce((a, b) => a + b.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054B50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)],
+    { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+const xmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+const colL = i => String.fromCharCode(65 + i);
+
+/* Styles: 0 default, 1 bold, 2 datetime, 3 absorbance, 4 wavelength, 5 header(bold+fill), 6 title(bold 12), 7 left-aligned number */
+const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm:ss"/><numFmt numFmtId="165" formatCode="0.000000000000"/><numFmt numFmtId="166" formatCode="0.0##"/></numFmts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="12"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="8">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+function sheetXML(ds, ascending) {
+  const rows = [];
+  let r = 0;
+  const cell = (c, v, s) => {
+    const ref = colL(c) + r;
+    if (v == null || v === "") return s ? `<c r="${ref}" s="${s}"/>` : "";
+    if (typeof v === "number") return Number.isFinite(v) ? `<c r="${ref}"${s ? ` s="${s}"` : ""}><v>${String(v)}</v></c>` : "";
+    if (typeof v === "object" && v.date != null) return `<c r="${ref}" s="2"><v>${String(v.date)}</v></c>`;
+    return `<c r="${ref}"${s ? ` s="${s}"` : ""} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+  };
+  const row = cells => { r++; rows.push(`<row r="${r}">${cells.map(([c, v, s]) => cell(c, v, s)).join("")}</row>`); };
+  const blank = () => { r++; };
+
+  row([[0, "Metadata", 6]]);
+  for (const [k, v] of ds.meta) row([[0, k, 1], [1, v, typeof v === "number" ? 7 : 0]]);
+  if (ds.history.length) {
+    blank(); row([[0, "History", 6]]);
+    for (const h of ds.history) row([[0, h.date != null ? { date: h.date } : "", 0], [1, h.text, 0]]);
+  }
+  blank();
+  row([[0, "Wavelength (nm)", 5], [1, "Absorbance", 5]]);
+  const headerRow = r;
+  let order = ds.x.map((_, i) => i);
+  if (ascending) order.sort((a, b) => ds.x[a] - ds.x[b]);
+  for (const i of order) row([[0, ds.x[i], 4], [1, ds.y[i], 3]]);
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols><col min="1" max="1" width="26" customWidth="1"/><col min="2" max="2" width="60" customWidth="1"/></cols>
+<sheetData>${rows.join("")}</sheetData>
+</worksheet>`;
+}
+
+function buildXLSX(parsed, ascending) {
+  const enc = new TextEncoder(), used = new Set();
+  const names = parsed.datasets.map(ds => {
+    let t = String(ds.dataName || ds.label).replace(/[\[\]:*?\/\\]/g, "_").slice(0, 31) || "Sheet";
+    let base = t, i = 2;
+    while (used.has(t.toLowerCase())) t = base.slice(0, 28) + "_" + i++;
+    used.add(t.toLowerCase()); return t;
+  });
+  const files = [
+    { name: "[Content_Types].xml", xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>` },
+    { name: "_rels/.rels", xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xmlEsc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/styles.xml", xml: STYLES_XML },
+    ...parsed.datasets.map((ds, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, xml: sheetXML(ds, ascending) })),
+  ];
+  return zipStore(files.map(f => ({ name: f.name, data: enc.encode(f.xml) })));
+}
+
+/* ---------- CSV writer ----------
+   One CSV per spectrum (CSV has no sheets). UTF-8 with BOM so Excel shows
+   accented characters correctly; CRLF line endings; numbers written with
+   JavaScript's shortest exact round-trip form (full float64 precision). */
+function csvField(v) {
+  if (v == null) return "";
+  if (typeof v === "object" && v.date != null) return oleDateToString(v.date);
+  const s = String(v);
+  return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function buildCSV(parsed, ascending) {
+  const multi = parsed.datasets.length > 1, used = new Set();
+  return parsed.datasets.map(ds => {
+    const lines = [];
+    const row = (...cells) => lines.push(cells.map(csvField).join(","));
+    row("Metadata");
+    for (const [k, v] of ds.meta) row(k, v);
+    if (ds.history.length) { lines.push(""); row("History"); for (const h of ds.history) row(h.date != null ? { date: h.date } : "", h.text); }
+    lines.push("");
+    row("Wavelength (nm)", "Absorbance");
+    const order = ds.x.map((_, i) => i);
+    if (ascending) order.sort((a, b) => ds.x[a] - ds.x[b]);
+    for (const i of order) row(ds.x[i], ds.y[i]);
+    let suffix = "";
+    if (multi) {
+      suffix = "_" + String(ds.dataName || ds.label).replace(/[<>:"\/\\|?*\x00-\x1F]/g, "_");
+      let base = suffix, n = 2; while (used.has(suffix.toLowerCase())) suffix = base + "_" + n++;
+      used.add(suffix.toLowerCase());
+    }
+    return { suffix, blob: new Blob(["﻿" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }) };
+  });
+}
+
+if (typeof module !== "undefined") module.exports = { readCFB, parseVSPD, buildXLSX, buildCSV };
+
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const items = [];           // {id, file, parsed, ds, error, status, cls}
+let dirHandle = null, nextId = 1;
+const canPickDir = typeof window.showDirectoryPicker === "function";
+
+const updateNote = () => { const ext = $("fmt").value; $("note").textContent = (canPickDir
+  ? `Each file becomes its own .${ext} with the same name, saved in the output folder you choose. A file of the same name in that folder is replaced.`
+  : `Each file becomes its own .${ext}. This browser can't choose a save folder, so converted files go to your Downloads folder. Open this app in Chrome or Edge to pick a folder.`)
+  + (ext === "csv" ? " A file holding several spectra gives one CSV per spectrum." : ""); };
+try { const f = localStorage.getItem("vspd-format"); if (f === "csv" || f === "xlsx") $("fmt").value = f; } catch (e) { }
+$("fmt").onchange = () => { try { localStorage.setItem("vspd-format", $("fmt").value); } catch (e) { } updateNote();
+  for (const it of items) if (!it.error && it.cls !== "err") { it.status = "Ready"; it.cls = ""; } render(); };
+updateNote();
+if (!canPickDir) { $("folderBtn").disabled = true; $("folderLbl").textContent = "Downloads folder"; }
+
+/* ---------- number formatting ---------- */
+const fmtNm = v => (Math.round(v * 1000) / 1000).toString();
+function niceTicks(lo, hi, n) {
+  const span = hi - lo || Math.abs(hi) || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+  return { ticks: out, step };
+}
+const tickLabel = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step)) + (step / Math.pow(10, Math.floor(Math.log10(step))) === 2.5 ? 1 : 0)); return v.toFixed(Math.min(d, 8)); };
+
+/* ---------- plotting (SVG, auto-scaled X and Y) ---------- */
+function extent(a) { let lo = Infinity, hi = -Infinity; for (const v of a) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; }
+function sortedPts(ds) { return ds.x.map((x, i) => [x, ds.y[i]]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1])).sort((a, b) => a[0] - b[0]); }
+function scales(pts) {
+  const [x0, x1] = extent(pts.map(p => p[0])); let [y0, y1] = extent(pts.map(p => p[1]));
+  if (y0 === y1) { const d = Math.abs(y0) * 0.05 || 0.001; y0 -= d; y1 += d; }
+  const pad = (y1 - y0) * 0.06; return { x0, x1: x1 === x0 ? x0 + 1 : x1, y0: y0 - pad, y1: y1 + pad };
+}
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+
+function sparkline(ds) {
+  const W = 190, H = 74, L = 40, R = 6, T = 6, B = 16, pts = sortedPts(ds), s = scales(pts);
+  const sx = x => L + (x - s.x0) / (s.x1 - s.x0) * (W - L - R), sy = y => T + (s.y1 - y) / (s.y1 - s.y0) * (H - T - B);
+  const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "spark" });
+  el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "none", class: "axis" }, svg);
+  el("polyline", { points: pts.map(p => sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join(" "),
+    fill: "none", stroke: "var(--plot)", "stroke-width": 1.4, "stroke-linejoin": "round" }, svg);
+  const [ya, yb] = extent(pts.map(p => p[1])), yd = Math.max(2, -Math.floor(Math.log10((yb - ya) || Math.abs(yb) || 1)) + 1);
+  const t = (x, y, txt, anchor) => { const e = el("text", { x, y, "font-size": 9.5, "text-anchor": anchor }, svg); e.textContent = txt; };
+  t(L - 3, T + 8, yb.toFixed(Math.min(yd, 6)), "end");
+  t(L - 3, H - B, ya.toFixed(Math.min(yd, 6)), "end");
+  t(L, H - 3, fmtNm(s.x0), "start");
+  t(W - R, H - 3, fmtNm(s.x1), "end");
+  const title = el("title", {}, svg); title.textContent = "Click to enlarge";
+  return svg;
+}
+
+function bigPlot(ds, host, readout) {
+  host.innerHTML = "";
+  const W = 860, H = 440, L = 76, R = 16, T = 12, B = 46, pts = sortedPts(ds), s = scales(pts);
+  const sx = x => L + (x - s.x0) / (s.x1 - s.x0) * (W - L - R), sy = y => T + (s.y1 - y) / (s.y1 - s.y0) * (H - T - B);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" }, host);
+  const xt = niceTicks(s.x0, s.x1, 8), yt = niceTicks(s.y0, s.y1, 6);
+  for (const v of xt.ticks) { el("line", { x1: sx(v), x2: sx(v), y1: T, y2: H - B, class: "axis", "stroke-dasharray": "2 3" }, svg);
+    const e = el("text", { x: sx(v), y: H - B + 16, "font-size": 12, "text-anchor": "middle" }, svg); e.textContent = tickLabel(v, xt.step); }
+  for (const v of yt.ticks) { el("line", { x1: L, x2: W - R, y1: sy(v), y2: sy(v), class: "axis", "stroke-dasharray": "2 3" }, svg);
+    const e = el("text", { x: L - 6, y: sy(v) + 4, "font-size": 12, "text-anchor": "end" }, svg); e.textContent = tickLabel(v, yt.step); }
+  el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "none", class: "axis" }, svg);
+  let e = el("text", { x: (L + W - R) / 2, y: H - 8, "font-size": 13, "text-anchor": "middle" }, svg); e.textContent = "Wavelength (nm)";
+  e = el("text", { x: 16, y: (T + H - B) / 2, "font-size": 13, "text-anchor": "middle", transform: `rotate(-90 16 ${(T + H - B) / 2})` }, svg); e.textContent = "Absorbance";
+  el("polyline", { points: pts.map(p => sx(p[0]).toFixed(2) + "," + sy(p[1]).toFixed(2)).join(" "),
+    fill: "none", stroke: "var(--plot)", "stroke-width": 1.8, "stroke-linejoin": "round" }, svg);
+  const vline = el("line", { y1: T, y2: H - B, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dot = el("circle", { r: 4, fill: "var(--plot)", visibility: "hidden" }, svg);
+  svg.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    if (px < L || px > W - R) return;
+    const xv = s.x0 + (px - L) / (W - L - R) * (s.x1 - s.x0);
+    let lo = 0, hi = pts.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] < xv) lo = m; else hi = m; }
+    const p = Math.abs(pts[lo][0] - xv) < Math.abs(pts[hi][0] - xv) ? pts[lo] : pts[hi];
+    vline.setAttribute("x1", sx(p[0])); vline.setAttribute("x2", sx(p[0])); vline.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", sx(p[0])); dot.setAttribute("cy", sy(p[1])); dot.setAttribute("visibility", "visible");
+    readout.textContent = `${fmtNm(p[0])} nm  ·  A = ${p[1]}`;
+  });
+  svg.addEventListener("mouseleave", () => { vline.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); readout.textContent = "Hover over the curve to read values"; });
+}
+
+function openModal(it) {
+  $("mTitle").textContent = it.file.name + (it.parsed.datasets.length > 1 ? " — " + it.ds.dataName : "");
+  $("modal").classList.remove("hidden");
+  bigPlot(it.ds, $("mPlot"), $("mRead"));
+}
+$("mClose").onclick = () => $("modal").classList.add("hidden");
+$("modal").onclick = e => { if (e.target === $("modal")) $("modal").classList.add("hidden"); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("modal").classList.add("hidden"); });
+
+/* ---------- file list ---------- */
+const metaVal = (ds, k) => (ds.meta.find(m => m[0] === k) || [])[1];
+const originalName = ds => { const h = ds.history.find(h => /original name was/i.test(h.text)); if (!h) return null;
+  const m = h.text.match(/original name was\s+(.*)$/i); return m ? m[1].split(/[\\/]/).pop().replace(/\.vspd$/i, "") : null; };
+
+async function addFiles(fileList) {
+  for (const file of fileList) {
+    if (!/\.vspd$/i.test(file.name)) continue;
+    if (items.some(it => it.file.name === file.name && it.file.size === file.size && it.file.lastModified === file.lastModified)) continue;
+    const it = { id: nextId++, file, status: "Ready", cls: "" };
+    try {
+      it.parsed = parseVSPD(await file.arrayBuffer(), file.name);
+      it.ds = it.parsed.datasets[0];
+    } catch (e) { it.error = e.message; it.status = "Can't read: " + e.message; it.cls = "err"; }
+    items.push(it);
+  }
+  render();
+}
+
+function render() {
+  const tb = $("rows"); tb.innerHTML = "";
+  for (const it of items) {
+    const tr = document.createElement("tr");
+    const cells = [];
+    const td = (html, cls) => { const c = document.createElement("td"); if (cls) c.className = cls; if (html instanceof Node) c.appendChild(html); else c.innerHTML = html; tr.appendChild(c); return c; };
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    if (it.error) {
+      td("—"); td(`<div class="title">${esc(it.file.name)}</div>`, "tcell"); for (let i = 0; i < 5; i++) td("", "num");
+    } else {
+      const ds = it.ds, sp = sparkline(ds); sp.onclick = () => openModal(it); td(sp);
+      const orig = originalName(ds), extra = [];
+      if (ds.dataName) extra.push(esc(ds.dataName));
+      if (orig && orig + ".vspd" !== it.file.name) extra.push("originally “" + esc(orig) + "”");
+      if (it.parsed.datasets.length > 1) extra.push(it.parsed.datasets.length + " spectra");
+      td(`<div class="title">${esc(it.file.name.replace(/\.vspd$/i, ""))}</div><div class="sub">${extra.join(" · ")}</div>`, "tcell");
+      td(fmtNm(ds.range.start), "num"); td(fmtNm(ds.range.end), "num"); td(fmtNm(ds.range.step), "num");
+      td(String(ds.x.length), "num");
+      const acq = metaVal(ds, "Acquired"); td(acq ? oleDateToString(acq.date) : "—", "num");
+    }
+    td(esc(it.status), "status " + it.cls);
+    const rm = document.createElement("button"); rm.className = "x"; rm.textContent = "×"; rm.title = "Remove from list";
+    rm.onclick = () => { items.splice(items.indexOf(it), 1); render(); }; td(rm);
+    tb.appendChild(tr);
+  }
+  const good = items.filter(i => !i.error).length;
+  $("tablewrap").classList.toggle("hidden", !items.length);
+  $("drop").classList.toggle("hidden", !!items.length);
+  $("clear").disabled = !items.length;
+  $("convert").disabled = !good;
+  $("convert").textContent = good ? `Convert ${good} file${good > 1 ? "s" : ""}` : "Convert";
+}
+
+/* ---------- input: button, drop zone, drag anywhere ---------- */
+$("add").onclick = () => $("picker").click();
+$("drop").onclick = () => $("picker").click();
+$("picker").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+$("clear").onclick = () => { items.length = 0; render(); };
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); $("drop").classList.add("over"); });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); $("drop").classList.remove("over"); } });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); $("drop").classList.remove("over");
+  addFiles([...e.dataTransfer.files]); });
+
+/* ---------- output folder ---------- */
+async function chooseFolder() {
+  try {
+    dirHandle = await window.showDirectoryPicker({ id: "vspd-out", mode: "readwrite" });
+    $("folderLbl").innerHTML = ""; const b = document.createElement("b"); b.textContent = dirHandle.name; $("folderLbl").appendChild(b);
+    return true;
+  } catch (e) { if (e.name !== "AbortError") alert("Couldn't open that folder: " + e.message); return false; }
+}
+$("folderBtn").onclick = chooseFolder;
+
+async function ensurePermission(h) {
+  const opts = { mode: "readwrite" };
+  if (h.queryPermission && (await h.queryPermission(opts)) === "granted") return true;
+  return h.requestPermission ? (await h.requestPermission(opts)) === "granted" : true;
+}
+
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/* ---------- convert ---------- */
+$("convert").onclick = async () => {
+  const todo = items.filter(i => !i.error);
+  if (canPickDir) {
+    if (!dirHandle && !(await chooseFolder())) return;
+    if (!(await ensurePermission(dirHandle))) { alert("Permission to write to the folder was not granted."); return; }
+  }
+  $("convert").disabled = true;
+  const asc = $("asc").checked;
+  for (const it of todo) {
+    it.status = "Converting…"; it.cls = ""; render();
+    const stem = it.file.name.replace(/\.vspd$/i, ""), ext = $("fmt").value;
+    let outName = stem + "." + ext;
+    try {
+      const outs = ext === "csv"
+        ? buildCSV(it.parsed, asc).map(o => ({ name: stem + o.suffix + ".csv", blob: o.blob }))
+        : [{ name: outName, blob: buildXLSX(it.parsed, asc) }];
+      let replaced = 0;
+      for (const o of outs) {
+        outName = o.name;
+        if (dirHandle) {
+          let existed = true; try { await dirHandle.getFileHandle(o.name); } catch (e) { existed = false; }
+          const fh = await dirHandle.getFileHandle(o.name, { create: true });
+          const w = await fh.createWritable(); await w.write(o.blob); await w.close();
+          if (existed) replaced++;
+        } else {
+          download(o.blob, o.name); await new Promise(r => setTimeout(r, 350));
+        }
+      }
+      const what = outs.length > 1 ? `${outs.length} CSV files (${stem}_…)` : outs[0].name;
+      it.status = dirHandle ? (replaced ? `Saved (replaced ${what})` : `Saved as ${what}`) : `Downloaded ${what}`;
+      it.cls = "ok";
+    } catch (e) {
+      it.status = e.name === "NoModificationAllowedError" || /lock|in use/i.test(e.message)
+        ? `Couldn't save: ${outName} may be open in Excel` : "Couldn't save: " + e.message;
+      it.cls = "err";
+    }
+    render();
+  }
+  $("convert").disabled = false;
+};
+render();
+</script>
+</body>
+</html>
