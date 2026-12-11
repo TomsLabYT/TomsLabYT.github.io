@@ -8,7 +8,6 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f6feb'/%3E%3Cpath d='M5 22 C10 22 11 9 16 9 S22 19 27 17' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <title>WM Lab Tools</title>
 <style>
-  /* Colors, type and panels match VSPD_to_Excel.html */
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --ink: #1c2330; --muted: #667085; --line: #e3e6eb;
     --accent: #1f6feb; --accent-ink: #fff; --row-hover: #f0f4fb;
@@ -22,8 +21,8 @@
   .wrap { max-width: 880px; margin: 0 auto; }
 
   header { padding: 40px 24px 8px; display: flex; align-items: center; gap: 18px; }
-  .logo { flex: none; width: 64px; height: 64px; }
-  .logo rect { fill: var(--accent); }
+  /* Group logo: fixed 64px tall; width follows the image's own shape (up to 240px) */
+  .logo { flex: none; height: 64px; width: auto; max-width: 240px; object-fit: contain; }
   h1 { margin: 0; font-size: 26px; font-weight: 650; }
   header p { margin: 4px 0 0; color: var(--muted); max-width: 640px; }
 
@@ -32,20 +31,19 @@
 
   /* Cards wrap into as many 250px+ columns as fit (3 on desktop, 2 on tablets, 1 on phones).
      grid-auto-rows: 1fr keeps every row as tall as the tallest card, so any number of tools tiles evenly.
-     To add a tool, copy one <a class="tool"> block below and edit it. */
+     To add a tool, copy one <a class="tool"> block below, edit it, and add its tool_#_logo.png. */
   .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-auto-rows: 1fr; gap: 14px; }
   .tool { display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 10px; padding: 16px 16px 14px; color: inherit; text-decoration: none;
     transition: border-color .15s, background .15s; }
   .tool:hover { border-color: var(--accent); background: var(--row-hover); }
   .tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .tool .icon { width: 36px; height: 36px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; margin-bottom: 4px; }
-  .tool .icon svg { width: 22px; height: 22px; }
+  /* Tool logos: every one shown in the same 40×40 box, scaled to fit without stretching */
+  .tool .icon { width: 40px; height: 40px; object-fit: contain; margin-bottom: 4px; }
   .tool h3 { margin: 0; font-size: 15px; font-weight: 600; }
   .tool p { margin: 0; color: var(--muted); flex: 1; }
   .tool .go { margin-top: 10px; align-self: flex-start; background: var(--accent); color: var(--accent-ink);
     border: 1px solid var(--accent); border-radius: 7px; padding: 7px 14px; font-weight: 600; }
-  .tool.soon .icon { background: var(--line); }
   .tool.soon .go { background: var(--panel); color: var(--ink); border-color: var(--line); font-weight: 400; }
 
   footer { padding: 8px 24px 32px; color: var(--muted); font-size: 12.5px; }
@@ -54,14 +52,10 @@
 <body>
 <div class="wrap">
   <header>
-    <!-- Logo: same spectrum-curve mark as the VSPD converter's icon -->
-    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7"/>
-      <path d="M5 22 C10 22 11 9 16 9 S22 19 27 17" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
-    </svg>
+    <img class="logo" src="group_logo.png" alt="Group logo">
     <div>
-      <h1>Lab Data Tools</h1>
-      <p>Small, browser-based tools for converting and working with instrument data. Everything runs on your own computer, and no files are uploaded.</p>
+      <h1>WM Lab Tools</h1>
+      <p>Small, browser-based tools for making our lives easier. Everything runs on your own computer.</p>
     </div>
   </header>
 
@@ -71,7 +65,7 @@
 
       <!-- Tool 1 -->
       <a class="tool" href="VSPD_to_Excel.html">
-        <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 C7 17 8 6 12 6 S16 14 21 13" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+        <img class="icon" src="tool_1_logo.png" alt="">
         <h3>VSPD to Excel Converter</h3>
         <p>Convert Shimadzu LabSolutions UV-Vis <code>.vspd</code> files to Excel or CSV, with full-precision absorbance data and metadata.</p>
         <span class="go">Open tool</span>
@@ -79,7 +73,7 @@
 
       <!-- Tool 2: placeholder. Edit the title, description and link when the tool is ready. -->
       <a class="tool soon" href="tool-2.html">
-        <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+        <img class="icon" src="tool_2_logo.png" alt="">
         <h3>Tool 2 (coming soon)</h3>
         <p>Short description of what this tool does. Replace this text when the tool is ready.</p>
         <span class="go">Open tool</span>
@@ -87,7 +81,7 @@
 
       <!-- Tool 3: placeholder. Edit the title, description and link when the tool is ready. -->
       <a class="tool soon" href="tool-3.html">
-        <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+        <img class="icon" src="tool_3_logo.png" alt="">
         <h3>Tool 3 (coming soon)</h3>
         <p>Short description of what this tool does. Replace this text when the tool is ready.</p>
         <span class="go">Open tool</span>
@@ -96,7 +90,7 @@
     </div>
   </main>
 
-  <footer>Each tool is a single HTML file in this repository and works offline once loaded.</footer>
+  <footer>Write footer here.</footer>
 </div>
 </body>
 </html>
